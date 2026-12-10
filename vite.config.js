@@ -12,6 +12,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         "/api": { target, changeOrigin: true },
         "/aqr-img": { target, changeOrigin: true },
+        "/subassy-img": { target, changeOrigin: true },
       },
     },
   };
