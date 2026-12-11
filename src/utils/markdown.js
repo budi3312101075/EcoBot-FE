@@ -1,17 +1,24 @@
 import { DOC_PATTERN, docUrl } from "./constants";
 
 /* ---------- Inline ---------- */
-// grup: 1 code | 2,3 gambar | 4,5 link | 6 bold | 7 italic | 8 nomor dokumen
+// Named group supaya urutan tidak bergeser saat pola baru ditambah.
 // gambar yang diizinkan: /aqr-img/... dan /subassy-img/... (path relatif ke backend)
 const inlineRegex = () =>
   new RegExp(
     [
-      "`([^`]+)`",
-      "!\\[([^\\]]*)\\]\\((\\/(?:aqr|subassy)-img\\/[^)\\s]+)\\)",
-      "\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)\\)",
-      "\\*\\*([^*]+)\\*\\*",
-      "\\*([^*\\s][^*]*)\\*",
-      `(${DOC_PATTERN})`,
+      "`(?<code>[^`]+)`",
+      // $$...$$ dan \[...\] di tengah baris -> display math
+      "\\$\\$(?<mathB>[^$]+?)\\$\\$",
+      "\\\\\\[(?<mathBr>[\\s\\S]+?)\\\\\\]",
+      // \(...\) inline
+      "\\\\\\((?<mathP>[\\s\\S]+?)\\\\\\)",
+      // $...$ inline (tidak kena harga seperti "$5 dan $10")
+      "(?<![\\\\$\\w])\\$(?<mathD>[^\\s$](?:[^$\\n]*?[^\\s$])?)\\$(?![\\w$])",
+      "!\\[(?<imgAlt>[^\\]]*)\\]\\((?<imgSrc>\\/(?:aqr|subassy)-img\\/[^)\\s]+)\\)",
+      "\\[(?<linkText>[^\\]]+)\\]\\((?<linkHref>https?:\\/\\/[^)\\s]+)\\)",
+      "\\*\\*(?<bold>[^*]+)\\*\\*",
+      "\\*(?<ital>[^*\\s][^*]*)\\*",
+      `(?<doc>${DOC_PATTERN})`,
     ].join("|"),
     "g",
   );
@@ -23,21 +30,33 @@ export const parseInline = (s, { linkDoc = true } = {}) => {
   let last = 0;
   let m;
   while ((m = re.exec(s))) {
-    if (m[8] && !linkDoc) continue; // nomor dokumen di dalam link: biarkan sebagai teks
+    const g = m.groups;
+    if (g.doc !== undefined && !linkDoc) continue; // nomor dokumen di dalam link: biarkan sebagai teks
     if (m.index > last) nodes.push({ t: "text", v: s.slice(last, m.index) });
-    if (m[1] !== undefined) nodes.push({ t: "code", v: m[1] });
-    else if (m[3] !== undefined) nodes.push({ t: "img", alt: m[2], src: m[3] });
-    else if (m[5] !== undefined)
+
+    if (g.code !== undefined) nodes.push({ t: "code", v: g.code });
+    else if (g.mathB !== undefined)
+      nodes.push({ t: "math", v: g.mathB.trim(), display: true });
+    else if (g.mathBr !== undefined)
+      nodes.push({ t: "math", v: g.mathBr.trim(), display: true });
+    else if (g.mathP !== undefined)
+      nodes.push({ t: "math", v: g.mathP.trim(), display: false });
+    else if (g.mathD !== undefined)
+      nodes.push({ t: "math", v: g.mathD.trim(), display: false });
+    else if (g.imgSrc !== undefined)
+      nodes.push({ t: "img", alt: g.imgAlt, src: g.imgSrc });
+    else if (g.linkHref !== undefined)
       nodes.push({
         t: "a",
-        href: m[5],
-        c: parseInline(m[4], { linkDoc: false }),
+        href: g.linkHref,
+        c: parseInline(g.linkText, { linkDoc: false }),
       });
-    else if (m[6] !== undefined)
-      nodes.push({ t: "strong", c: parseInline(m[6], { linkDoc }) });
-    else if (m[7] !== undefined)
-      nodes.push({ t: "em", c: parseInline(m[7], { linkDoc }) });
-    else nodes.push({ t: "doc", v: m[8], href: docUrl(m[8]) });
+    else if (g.bold !== undefined)
+      nodes.push({ t: "strong", c: parseInline(g.bold, { linkDoc }) });
+    else if (g.ital !== undefined)
+      nodes.push({ t: "em", c: parseInline(g.ital, { linkDoc }) });
+    else nodes.push({ t: "doc", v: g.doc, href: docUrl(g.doc) });
+
     last = m.index + m[0].length;
   }
   if (last < s.length) nodes.push({ t: "text", v: s.slice(last) });
@@ -54,6 +73,14 @@ const cells = (r) =>
     .replace(/^\||\|$/g, "")
     .split("|")
     .map((c) => c.trim());
+
+const FENCE_OPEN = /^\s*```([\w+#.-]*)/;
+const FENCE_CLOSE = /^\s*```\s*$/;
+const SVG_OPEN = /^\s*(<\?xml[^>]*\?>\s*)?<svg[\s>]/i;
+const MATH_DELIMS = [
+  { open: "$$", close: "$$" },
+  { open: "\\[", close: "\\]" },
+];
 
 export const parseMarkdown = (src) => {
   const out = [];
@@ -74,27 +101,93 @@ export const parseMarkdown = (src) => {
       list = null;
     }
   };
+  const flush = () => {
+    flushP();
+    flushL();
+  };
 
   while (i < lines.length) {
     const l = lines[i];
-    const f = l.match(/^```(\w*)/);
+    const t = l.trim();
+
+    /* Code fence (closed=false selama streaming belum sampai ``` penutup) */
+    const f = l.match(FENCE_OPEN);
     if (f) {
-      flushP();
-      flushL();
+      flush();
       const code = [];
+      let closed = false;
       i++;
-      while (i < lines.length && !/^```/.test(lines[i])) {
+      while (i < lines.length) {
+        if (FENCE_CLOSE.test(lines[i])) {
+          closed = true;
+          i++;
+          break;
+        }
         code.push(lines[i]);
         i++;
       }
-      i++;
-      out.push({ t: "code", lang: f[1] || "code", code: code.join("\n") });
+      out.push({
+        t: "code",
+        lang: (f[1] || "code").toLowerCase(),
+        code: code.join("\n"),
+        closed,
+      });
       continue;
     }
 
+    /* SVG mentah tanpa code fence */
+    if (SVG_OPEN.test(l)) {
+      flush();
+      const buf = [];
+      let closed = false;
+      while (i < lines.length) {
+        buf.push(lines[i]);
+        if (/<\/svg>/i.test(lines[i])) {
+          closed = true;
+          i++;
+          break;
+        }
+        i++;
+      }
+      out.push({ t: "svg", code: buf.join("\n").trim(), closed });
+      continue;
+    }
+
+    /* Math block: $$ ... $$ atau \[ ... \] */
+    const md = MATH_DELIMS.find((d) => t.startsWith(d.open));
+    if (md) {
+      const first = t.slice(md.open.length);
+      const end = first.indexOf(md.close);
+      if (end === -1) {
+        flush();
+        const buf = [first];
+        let closed = false;
+        i++;
+        while (i < lines.length) {
+          const k = lines[i].indexOf(md.close);
+          if (k !== -1) {
+            buf.push(lines[i].slice(0, k));
+            closed = true;
+            i++;
+            break;
+          }
+          buf.push(lines[i]);
+          i++;
+        }
+        out.push({ t: "math", tex: buf.join("\n").trim(), closed });
+        continue;
+      }
+      if (!first.slice(end + md.close.length).trim()) {
+        flush();
+        out.push({ t: "math", tex: first.slice(0, end).trim(), closed: true });
+        i++;
+        continue;
+      }
+      // ada teks setelah penutup -> biarkan jadi paragraf (ditangani parseInline)
+    }
+
     if (isRow(l) && isSep(lines[i + 1])) {
-      flushP();
-      flushL();
+      flush();
       const head = cells(l);
       i += 2;
       const rows = [];
@@ -107,12 +200,10 @@ export const parseMarkdown = (src) => {
     }
 
     let m;
-    if (!l.trim()) {
-      flushP();
-      flushL();
+    if (!t) {
+      flush();
     } else if ((m = l.match(/^(#{1,4})\s+(.*)/))) {
-      flushP();
-      flushL();
+      flush();
       out.push({ t: "h", level: m[1].length < 3 ? 3 : 4, text: m[2] });
     } else if ((m = l.match(/^\s*[-*]\s+(.*)/))) {
       flushP();
@@ -134,8 +225,7 @@ export const parseMarkdown = (src) => {
     }
     i++;
   }
-  flushP();
-  flushL();
+  flush();
   return out;
 };
 
