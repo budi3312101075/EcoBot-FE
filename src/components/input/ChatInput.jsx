@@ -9,6 +9,7 @@ import {
 } from "../../utils/constants";
 import AttachmentButton from "./AttachmentButton";
 import ImagePreview from "./ImagePreview";
+import ModelSelector from "./ModelSelector";
 import { FaImages, FaPaperclip, FaPaperPlane, FaStop } from "react-icons/fa";
 
 const ChatInput = ({
@@ -18,6 +19,9 @@ const ChatInput = ({
   onSend,
   onStop,
   textareaRef,
+  models,
+  model,
+  onModelChange,
 }) => {
   const [text, setText] = useState("");
   const [drag, setDrag] = useState(false);
@@ -189,19 +193,27 @@ const ChatInput = ({
               ~{Math.ceil(text.trim().length / 4)} tokens
             </span>
           </div>
-          <button
-            type={busy ? "button" : "submit"}
-            onClick={busy ? onStop : undefined}
-            disabled={busy ? false : !canSend || loading > 0}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-500 to-brand-600 text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all shadow-md shadow-brand-500/20 flex items-center gap-2"
-          >
-            <span>{busy ? "Stop" : "Send"}</span>
-            {busy ? (
-              <FaStop className="text-[10px]" />
-            ) : (
-              <FaPaperPlane className="text-[10px]" />
-            )}
-          </button>
+          <div className="flex items-center gap-2">
+            <ModelSelector
+              models={models}
+              value={model}
+              onChange={onModelChange}
+              disabled={busy}
+            />
+            <button
+              type={busy ? "button" : "submit"}
+              onClick={busy ? onStop : undefined}
+              disabled={busy ? false : !canSend || loading > 0}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-500 to-brand-600 text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all shadow-md shadow-brand-500/20 flex items-center gap-2"
+            >
+              <span>{busy ? "Stop" : "Send"}</span>
+              {busy ? (
+                <FaStop className="text-[10px]" />
+              ) : (
+                <FaPaperPlane className="text-[10px]" />
+              )}
+            </button>
+          </div>
         </div>
       </div>
       <p className="text-[10px] text-center mt-2 text-white">

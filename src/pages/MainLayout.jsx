@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import useChat from "../hooks/useChat";
+import useModels from "../hooks/useModels";
 import useTheme from "../hooks/useTheme";
 import Sidebar from "../components/sidebar/Sidebar";
 import ChatHeader from "../components/chat/ChatHeader";
@@ -8,7 +9,8 @@ import ScrollToBottom from "../components/chat/ScrollToBottom";
 import ChatInput from "../components/input/ChatInput";
 
 const MainLayout = () => {
-  const chat = useChat();
+  const { models, model, setModel } = useModels();
+  const chat = useChat(model);
   const { theme, toggle } = useTheme();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -140,6 +142,9 @@ const MainLayout = () => {
             onSend={chat.send}
             onStop={chat.stop}
             textareaRef={textareaRef}
+            models={models}
+            model={model}
+            onModelChange={setModel}
           />
         </footer>
       </div>

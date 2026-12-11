@@ -13,8 +13,10 @@ import { slimHistory } from "../utils/chatHistory";
 import { parseThink } from "../utils/markdown";
 import { generateUUID } from "../utils/utils";
 
-const useChat = () => {
+const useChat = (model) => {
   const chatsRef = useRef([]);
+  const modelRef = useRef(model);
+  modelRef.current = model; // selalu pakai pilihan model terbaru saat kirim/regenerate
 
   const [chats, setChats] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -150,7 +152,10 @@ const useChat = () => {
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json", ...authHeaders() },
-          body: JSON.stringify({ messages: slimHistory(messages) }),
+          body: JSON.stringify({
+            messages: slimHistory(messages),
+            model: modelRef.current,
+          }),
           signal: controller.signal,
         });
         if (!res.ok)
